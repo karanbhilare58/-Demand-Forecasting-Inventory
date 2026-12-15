@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import streamlit as st
 
@@ -27,7 +28,7 @@ def ensure_project_root() -> Path:
 
 ensure_project_root()
 
-from src.inventory.replenishment import INPUT_COLUMNS  # noqa: E402
+from src.inventory.replenishment import INPUT_COLUMNS, SNAPSHOT_DATE  # noqa: E402
 
 
 def _read_validated_csv(
@@ -69,9 +70,32 @@ def load_historical_sales(
     return (
         None,
         "Local historical sales file (`data/processed/sales_cleaned.csv` or `data/raw/train.csv`) "
-        "is not present in this workspace (excluded from Git). Showing committed H1 2017 "
-        "backtest actuals (`42,000` rows) where available.",
+        "is not present in this workspace (excluded from Git). Showing sampled H1 2017 "
+        "backtest actuals (3 × 28-day origins, 84 days) where applicable.",
     )
+
+
+def load_historical_demand_stats(root_dir: Path = PROJECT_ROOT) -> pd.DataFrame:
+    """Load and validate committed precomputed historical demand std fallback table."""
+    path = root_dir / "reports" / "historical_demand_stats.csv"
+    required = {"store", "item", "daily_demand_std", "n_days", "cutoff_date"}
+    df = _read_validated_csv(path, required)
+
+    if df[list(required)].isna().any().any():
+        raise ValueError("historical_demand_stats.csv contains missing/NaN values.")
+    if df.duplicated(subset=["store", "item"]).any():
+        raise ValueError("historical_demand_stats.csv contains duplicate (store, item) rows.")
+
+    stds = df["daily_demand_std"].to_numpy(dtype=float)
+    if not np.all(np.isfinite(stds)) or np.any(stds < 0.0):
+        raise ValueError("historical_demand_stats.csv contains negative or non-finite daily_demand_std.")
+    if (df["n_days"] < 2).any():
+        raise ValueError("historical_demand_stats.csv contains n_days < 2.")
+    if set(df["cutoff_date"].astype(str).unique()) != {SNAPSHOT_DATE}:
+        raise ValueError(
+            f"historical_demand_stats.csv cutoff_date must equal {SNAPSHOT_DATE}."
+        )
+    return df.sort_values(["store", "item"]).reset_index(drop=True)
 
 
 def load_backtest_predictions_data(root_dir: Path = PROJECT_ROOT) -> pd.DataFrame:
@@ -172,6 +196,14 @@ def load_replenishment_template_data(root_dir: Path = PROJECT_ROOT) -> pd.DataFr
 @st.cache_data(show_spinner=False)
 def cached_historical_sales() -> tuple[pd.DataFrame | None, str]:
     return load_historical_sales(PROJECT_ROOT)
+
+
+@st.cache_data(show_spinner=False)
+def cached_historical_demand_stats() -> tuple[pd.DataFrame | None, str | None]:
+    try:
+        return load_historical_demand_stats(PROJECT_ROOT), None
+    except (FileNotFoundError, ValueError) as exc:
+        return None, str(exc)
 
 
 @st.cache_data(show_spinner=False)

@@ -1,8 +1,8 @@
 # Demand Forecasting & Inventory Optimization
 
-An end-to-end machine-learning pipeline for store-item retail demand analysis, rolling model selection, multi-step recursive forecasting, forecast error diagnostics, and reorder-point inventory replenishment decision support.
+An end-to-end machine-learning pipeline and interactive Streamlit + Plotly dashboard for store-item retail demand analysis, rolling model selection, multi-step recursive forecasting, forecast error diagnostics, and reorder-point inventory replenishment decision support.
 
-> **Current scope:** Weeks 1–3 are implemented and tested: exploratory analysis, feature engineering, baseline and tree-based model selection, 28-day recursive forecasting (`2018-01-01` to `2018-01-28`), forecast error analysis (8 diagnostic figures and 5 grouped CSVs), and a validated inventory replenishment calculator (`src/inventory/replenishment.py`) paired with a 500-row blank input template. **No dashboard or REST API is implemented yet (planned for Week 4), and no real replenishment recommendations have been generated because actual on-hand inventory, on-order, backorder, supplier lead-time, and service-level inputs are not present in the Kaggle sales dataset.**
+> **Current scope:** Weeks 1–4 deliverables are implemented and tested: exploratory data analysis, feature engineering, baseline and tree-based model selection, 28-day recursive forecasting (`2018-01-01` to `2018-01-28`), forecast error analysis (8 diagnostic figures and 5 grouped CSVs), an inventory replenishment calculator (`src/inventory/replenishment.py`) with a 500-row blank input template, and a 4-page Streamlit + Plotly dashboard (`dashboard/`). **No REST API is implemented, and no real replenishment recommendations have been generated because actual on-hand inventory, on-order, backorder, supplier lead-time, and service-level inputs are not present in the Kaggle sales dataset.**
 
 ---
 
@@ -13,23 +13,31 @@ An end-to-end machine-learning pipeline for store-item retail demand analysis, r
 3. Evaluate and select a forecasting model strictly on pre-test validation and rolling one-step-ahead folds without tuning against the previously exposed H2 2017 test split.
 4. Implement a leak-free recursive multi-step forecaster supporting 7-, 14-, and 28-day horizons for both historical backtesting and future operational forecasting.
 5. Quantify forecast error and bias across stores, items, forecast steps, forecast origins, and store-item combinations.
-6. Provide a validated, reproducible inventory replenishment calculator (lead-time demand, safety stock, reorder point, inventory position, and suggested order quantity) ready for real operational inputs.
+6. Provide a validated inventory replenishment calculator and interactive Streamlit dashboard ready for real operational inputs.
 
 ---
 
-## Dataset Source, Structure & Limitations
+## Dataset Source, Structure & Committed vs. Local-Only Data
 
 The project uses the Kaggle **Store Item Demand Forecasting Challenge** dataset:
 
-- **Raw Training File (`data/raw/train.csv`):** **913,000 rows**, **10 stores** (`1–10`), **50 items** (`1–50`), covering **2013-01-01 to 2017-12-31** (`1,826` consecutive days × `500` series). Columns: `date`, `store`, `item`, `sales`.
-- **Raw Test Template (`data/raw/test.csv`):** **45,000 unlabeled rows** covering **2018-01-01 to 2018-03-31** (`id`, `date`, `store`, `item`), used strictly for structural key alignment (`test_id`) of the first 28 days of future forecasts, never as labeled training data.
-- **Engineered Feature Dataset (`data/processed/sales_features.csv`):** **899,000 rows** covering **2013-01-29 to 2017-12-31** after dropping the initial 28-day warmup window per series.
+- **Raw Training File (`data/raw/train.csv`, local-only):** **913,000 rows**, **10 stores** (`1–10`), **50 items** (`1–50`), covering **2013-01-01 to 2017-12-31** (`1,826` consecutive days × `500` series). Columns: `date`, `store`, `item`, `sales`.
+- **Raw Test Template (`data/raw/test.csv`, local-only):** **45,000 unlabeled rows** covering **2018-01-01 to 2018-03-31** (`id`, `date`, `store`, `item`), used strictly for structural key alignment (`test_id`) of the first 28 days of future forecasts, never as labeled training data.
+- **Processed Datasets (`data/processed/`, local-only):** `sales_cleaned.csv` (`913,000` rows) and `sales_features.csv` (`899,000` rows covering `2013-01-29` to `2017-12-31`).
+
+### Committed vs. Local-Only Data & Fresh-Clone Behavior
+
+- **Local-only (Git-ignored):** `data/raw/*`, `data/processed/*`, and `models/*.pkl` are excluded by `.gitignore`.
+- **Committed in Git:** `reports/` (evaluation CSVs, 42,000 recursive backtest predictions, 14,000 Jan 2018 benchmark forecasts, 5 grouped error-analysis CSVs, `reports/historical_demand_stats.csv`, and 16 PNG figures), `data/templates/replenishment_inputs_template.csv` (500 blank rows), `src/`, `scripts/`, `dashboard/`, and `tests/`.
+- **Fresh-clone dashboard behavior (when local `sales_cleaned.csv` / `train.csv` are absent):**
+  - **Demand Overview** and **Product & Store Forecasts** display a missing-data banner and fall back to the 84 sampled H1 2017 backtest actual days (`3 × 28-day` origin windows), explicitly labeled as sampled backtest actuals, with monthly totals omitted so partial 28-day windows are never misrepresented as full months and origin windows never bridged by lines.
+  - **Inventory Risk** prefers full local `data/processed/sales_cleaned.csv` when available, and falls back to the committed precomputed variability report [reports/historical_demand_stats.csv](reports/historical_demand_stats.csv) (`500` rows, exact `ddof=1` sample standard deviation through `2017-12-31`, `n_days=1826`) so uploaded completed operational CSVs still compute exact safety stock and reorder points on a fresh clone.
 
 ### Critical Data Limitations
 
 - The source dataset contains historical transaction counts (`sales`) only. It does **not** contain on-hand stock, purchase orders (`on_order`), backorders, stockout indicators, supplier lead times, service-level targets, MOQs, pack sizes, warehouse capacity, pricing, promotions, or holding costs.
 - Recorded sales are treated as unconstrained demand in this benchmark because stockout censoring is unobserved.
-- Operational inventory inputs are not fabricated; [data/templates/replenishment_inputs_template.csv](data/templates/replenishment_inputs_template.csv) leaves all operational fields blank until supplied externally.
+- Operational inventory inputs are not fabricated; [data/templates/replenishment_inputs_template.csv](data/templates/replenishment_inputs_template.csv) leaves all operational fields blank until real operational inputs are supplied externally.
 
 For schema and data-quality audits, see [Dataset Documentation & Data Dictionary](reports/data_dictionary_and_dataset_documentation.md).
 
@@ -39,13 +47,27 @@ For schema and data-quality audits, see [Dataset Documentation & Data Dictionary
 
 ```text
 .
+├── dashboard/
+│   ├── app.py                              # Main Streamlit dashboard entrypoint
+│   ├── components/
+│   │   ├── banners.py                      # Historical benchmark & missing-data banners
+│   │   ├── charts.py                       # Interactive Plotly chart builders
+│   │   └── kpi_cards.py                    # Wrapped KPI metric card rows
+│   ├── pages/
+│   │   ├── 1_Demand_Overview.py            # Demand KPIs, trends & backtest actual vs predicted
+│   │   ├── 2_Product_Store_Forecasts.py    # Store/item/horizon selector & SKU trajectory
+│   │   ├── 3_Inventory_Risk.py             # Template download, CSV upload & ROP/SS risk
+│   │   └── 4_Model_Performance.py          # Validation, backtest regimes & error heatmap
+│   └── services/
+│       ├── data_loader.py                  # Repo-relative loaders, validation & caching
+│       ├── forecast_service.py             # Overview & store-item forecast slicing
+│       └── inventory_service.py            # Inventory validation & replenishment delegation
 ├── data/
-│   ├── raw/                        # Local Kaggle CSVs (ignored by Git)
-│   ├── processed/                  # Local cleaned/feature CSVs (ignored by Git)
+│   ├── raw/                                # Local Kaggle CSVs (ignored by Git)
+│   ├── processed/                          # Local cleaned/feature CSVs (ignored by Git)
 │   └── templates/
 │       └── replenishment_inputs_template.csv
-├── dashboard/                      # Reserved for Week 4 (no dashboard/API implemented yet)
-├── models/                         # Local .pkl model binaries (ignored by Git)
+├── models/                                 # Local .pkl model binaries (ignored by Git)
 ├── notebooks/
 │   ├── 01_dataset_understanding.ipynb
 │   ├── 02_data_cleaning.ipynb
@@ -56,7 +78,7 @@ For schema and data-quality audits, see [Dataset Documentation & Data Dictionary
 │   ├── 07_xgboost_model.ipynb
 │   └── 08_model_comparison.ipynb
 ├── reports/
-│   ├── figures/                    # 8 Week 1 EDA figures + 8 Week 3 error analysis figures
+│   ├── figures/                            # 8 Week 1 EDA figures + 8 Week 3 error analysis figures
 │   ├── data_dictionary_and_dataset_documentation.md
 │   ├── model_comparison.csv
 │   ├── model_evaluation.csv
@@ -72,6 +94,7 @@ For schema and data-quality audits, see [Dataset Documentation & Data Dictionary
 │   ├── forecast_origin_error_analysis.csv
 │   ├── store_item_error_analysis.csv
 │   ├── forecast_error_analysis.md
+│   ├── historical_demand_stats.csv         # Precomputed 500-SKU daily std (ddof=1, <=2017-12-31)
 │   ├── replenishment_methodology.md
 │   └── week3_completion_report.md
 ├── scripts/
@@ -91,7 +114,8 @@ For schema and data-quality audits, see [Dataset Documentation & Data Dictionary
 ├── tests/
 │   ├── test_forecasting.py
 │   ├── test_error_analysis.py
-│   └── test_replenishment.py
+│   ├── test_replenishment.py
+│   └── test_dashboard_services.py
 ├── .gitignore
 └── requirements.txt
 ```
@@ -169,7 +193,7 @@ Implemented in [src/forecasting/recursive.py](src/forecasting/recursive.py) and 
 | **14 days** | `1–14` | 6.542904 | 8.448847 | 9.842478% | -0.198562 | 21,000 |
 | **28 days** | `1–28` | 6.533827 | 8.457072 | 9.825740% | -0.214730 | 42,000 |
 
-- **Future Operational Forecast (`2018-01-01` to `2018-01-28`):** Refitted `xgb_depth7_lr05_reg` on all `899,000` labeled rows through `2017-12-31` and generated **`14,000` unlabeled future forecast rows** (`28 days × 500 series`) aligned 1-to-1 with `data/raw/test.csv` via `test_id` in [reports/future_forecasts.csv](reports/future_forecasts.csv). These are forward demand projections, not accuracy results.
+- **Historical Benchmark Future Forecast (`2018-01-01` to `2018-01-28`):** Refitted `xgb_depth7_lr05_reg` on all `899,000` labeled rows through `2017-12-31` and generated **`14,000` unlabeled future forecast rows** (`28 days × 500 series`) aligned 1-to-1 with `data/raw/test.csv` via `test_id` in [reports/future_forecasts.csv](reports/future_forecasts.csv). These are historical benchmark projections from origin `2017-12-31`, not live current-date predictions or accuracy results.
 
 ---
 
@@ -202,13 +226,24 @@ See [reports/forecast_error_analysis.md](reports/forecast_error_analysis.md) for
 Implemented in [src/inventory/replenishment.py](src/inventory/replenishment.py) and [scripts/run_replenishment.py](scripts/run_replenishment.py):
 
 - **Lead-Time Forecast Demand ($D_{\text{LT}}$):** Sum of `predicted_sales` from `reports/future_forecasts.csv` over the first $L$ days (`1 <= L <= 28`).
-- **Historical Daily Demand Variability ($\sigma_d$):** Sample standard deviation (`ddof=1`) of historical daily sales from `sales_cleaned.csv` on or before `2017-12-31`.
+- **Historical Daily Demand Variability ($\sigma_d$):** Sample standard deviation (`ddof=1`) of historical daily sales from `sales_cleaned.csv` on or before `2017-12-31` (or precomputed fallback [reports/historical_demand_stats.csv](reports/historical_demand_stats.csv) inside the dashboard on a fresh clone).
 - **Service-Level Z-Score ($Z$):** $\Phi^{-1}(\text{service\_level})$ via `scipy.stats.norm.ppf` (`0.50 < service_level < 1.00`).
 - **Safety Stock ($\text{SS}$):** $Z \times \sigma_d \times \sqrt{L}$ (assumes independent daily demand, stable variability, deterministic lead time, and $\sigma_d$ as variability proxy).
 - **Reorder Point ($\text{ROP}$):** $D_{\text{LT}} + \text{SS}$.
 - **Inventory Position ($\text{IP}$):** $\text{on\_hand} + \text{on\_order} - \text{backorders}$.
 - **Suggested Order Quantity ($Q$):** $\max(0,\ \lceil \text{ROP} - \text{IP} \rceil)$.
-- **Template & Operational Status:** [data/templates/replenishment_inputs_template.csv](data/templates/replenishment_inputs_template.csv) provides `500` blank store-item rows (`inventory_snapshot_date = 2017-12-31`). Running `scripts/run_replenishment.py` against the blank template safely rejects execution and generates **no** recommendations CSV because real inventory inputs are not available. See [reports/replenishment_methodology.md](reports/replenishment_methodology.md).
+- **Template & Operational Status:** [data/templates/replenishment_inputs_template.csv](data/templates/replenishment_inputs_template.csv) provides `500` blank store-item rows (`inventory_snapshot_date = 2017-12-31`). Real completed operational inputs must be supplied before replenishment recommendations can be generated; `scripts/run_replenishment.py` and Page 3 safely halt on blank or incomplete inputs. See [reports/replenishment_methodology.md](reports/replenishment_methodology.md).
+
+---
+
+## Week 4 — Streamlit & Plotly Dashboard
+
+Implemented in [dashboard/app.py](dashboard/app.py) with four interactive pages under [dashboard/pages/](dashboard/pages):
+
+1. **Demand Overview (`1_Demand_Overview.py`):** KPI summary, date filter, daily/monthly historical trends (or explicit 3-window sampled backtest fallback when local `sales_cleaned.csv` is absent), H1 2017 backtest actual vs. predicted chart, and January 1–28, 2018 historical benchmark forecast curve.
+2. **Product & Store Forecasts (`2_Product_Store_Forecasts.py`):** Store (`1–10`), Item (`1–50`), and Horizon (`7`, `14`, `28` days) selectors displaying historical sales (with unbridged origin windows in fallback mode), forecast table, H1 2017 backtest comparison, and series-level MAE/WAPE/Bias.
+3. **Inventory Risk (`3_Inventory_Risk.py`):** Downloadable 500-row blank template, CSV uploader for real operational inputs, strict validation and calculation via `src/inventory/replenishment.py` (with `reports/historical_demand_stats.csv` variability fallback when local history is absent), at-risk SKU identification, and downloadable recommendations CSV.
+4. **Model Performance (`4_Model_Performance.py`):** Tabbed separation of H1 one-step validation + 3-fold rolling CV + exposed H2 2017 test (with caveat), cumulative 7/14/28-day recursive backtesting, and interactive store/item/step/origin error diagnostics + `10 × 50` heatmap.
 
 ---
 
@@ -228,16 +263,22 @@ python -m venv .venv
 .venv\Scripts\Activate.ps1
 ```
 
-### 2. Install Core Dependencies
-
-> Note: `requirements.txt` is an environment export containing machine-specific local paths. Install the portable runtime and test packages directly:
+### 2. Install Portable Dependencies
 
 ```bash
 python -m pip install --upgrade pip
-python -m pip install pandas numpy scipy scikit-learn xgboost joblib matplotlib seaborn pillow pytest jupyter ipykernel
+python -m pip install -r requirements.txt
 ```
 
-### 3. Prepare Data & Execute Week 3 Pipeline
+### 3. Launch the Interactive Dashboard
+
+Works immediately after cloning using committed reports (and automatically uses full 2013–2017 daily history if `data/processed/sales_cleaned.csv` or `data/raw/train.csv` is present locally):
+
+```bash
+streamlit run dashboard/app.py
+```
+
+### 4. Re-Run Pipeline Scripts Locally (Requires Local Kaggle Data)
 
 Place Kaggle `train.csv` and `test.csv` under `data/raw/`, run Notebooks `02` and `04` (generating `data/processed/sales_cleaned.csv` and `data/processed/sales_features.csv`), then run:
 
@@ -255,7 +296,9 @@ python scripts/run_forecast_error_analysis.py
 python scripts/run_replenishment.py --input path/to/completed_replenishment_inputs.csv
 ```
 
-### 4. Run Automated Tests
+### 5. Run Automated Tests
+
+Covers forecasting ([tests/test_forecasting.py](tests/test_forecasting.py)), error analysis ([tests/test_error_analysis.py](tests/test_error_analysis.py)), replenishment ([tests/test_replenishment.py](tests/test_replenishment.py)), and dashboard services ([tests/test_dashboard_services.py](tests/test_dashboard_services.py)):
 
 ```bash
 python -m pytest tests/ -v
@@ -263,11 +306,11 @@ python -m pytest tests/ -v
 
 ---
 
-## Limitations & Week 4 Scope
+## Limitations & Remaining Scope
 
-- **No operational inventory or commercial constraints in data:** Real stock levels, open POs, backorders, lead times, MOQs, pack sizes, warehouse capacities, and stockout logs must be supplied externally before generating live replenishment orders.
-- **One-step vs. recursive error:** One-step validation (`~5.94` MAE), historical recursive backtesting (`~6.53`–`6.56` MAE), historical exposed test (`~6.25` MAE), and unlabeled 2018 forecasts measure distinct regimes and are not interchangeable.
-- **Planned Week 4 scope (not yet implemented):** Interactive dashboard / decision-support UI (`dashboard/`) and API integration once real operational inventory feeds are connected.
+- **No REST API implemented:** The project currently provides Python modules, CLI scripts, and a Streamlit + Plotly dashboard; no FastAPI or HTTP service is implemented.
+- **No operational inventory or commercial constraints in source data:** Real stock levels, open POs, backorders, lead times, MOQs, pack sizes, warehouse capacities, and stockout logs must be supplied externally before generating live replenishment orders.
+- **Historical benchmark & exposed-test caveats:** Committed 2018 forecasts cover January 1–28, 2018 from origin `2017-12-31` (not live current-date forecasts), and the H2 2017 test split (`2017-07-01..2017-12-31`) was previously exposed in Week 2. One-step validation, recursive backtesting, exposed test metrics, and unlabeled 2018 projections are not interchangeable.
 
 ---
 

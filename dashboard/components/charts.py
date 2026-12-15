@@ -9,13 +9,44 @@ import plotly.graph_objects as go
 _BASE_MARGIN = dict(t=64, b=45, l=50, r=20)
 
 
-def build_daily_history_chart(daily_df: pd.DataFrame) -> go.Figure:
-    """Build an interactive daily total demand line chart."""
+def build_daily_history_chart(
+    daily_df: pd.DataFrame,
+    title: str = "Historical Daily Total Demand",
+) -> go.Figure:
+    """Build an interactive daily total demand line chart.
+
+    When ``forecast_origin`` is present (fallback mode across sampled 28-day windows),
+    each origin window is plotted as a separate trace so gaps are never bridged.
+    """
+    if "forecast_origin" in daily_df.columns:
+        fig = go.Figure()
+        for idx, (origin, grp) in enumerate(daily_df.groupby("forecast_origin", sort=True)):
+            fig.add_trace(
+                go.Scatter(
+                    x=grp["date"],
+                    y=grp["sales"],
+                    mode="lines+markers",
+                    name="Sampled Backtest Actuals" if idx == 0 else f"Actuals ({origin})",
+                    legendgroup="sampled_actuals",
+                    showlegend=(idx == 0),
+                    line=dict(color="#1f77b4", width=2.0),
+                    marker=dict(size=4),
+                )
+            )
+        fig.update_layout(
+            title=title,
+            xaxis_title="Date (Three 28-Day Sampled Windows)",
+            yaxis_title="Total Units Sold",
+            hovermode="x unified",
+            margin=_BASE_MARGIN,
+        )
+        return fig
+
     fig = px.line(
         daily_df,
         x="date",
         y="sales",
-        title="Historical Daily Total Demand",
+        title=title,
         labels={"date": "Date", "sales": "Total Units Sold"},
     )
     fig.update_traces(line=dict(color="#1f77b4", width=1.8))
@@ -104,19 +135,48 @@ def build_sku_trajectory_chart(
     store_id: int,
     item_id: int,
     horizon_days: int,
+    history_source: str = "local_full_history",
 ) -> go.Figure:
-    """Plot trailing historical sales alongside the selected 7/14/28-day benchmark forecast."""
+    """Plot historical sales alongside the selected 7/14/28-day benchmark forecast.
+
+    In fallback mode (``forecast_origin`` present), plots each 28-day backtest origin
+    window separately so gaps between windows are never bridged by a line.
+    """
     fig = go.Figure()
+    is_fallback = (
+        history_source == "backtest_actuals_fallback"
+        or "forecast_origin" in history_df.columns
+    )
     if not history_df.empty:
-        fig.add_trace(
-            go.Scatter(
-                x=history_df["date"],
-                y=history_df["sales"],
-                mode="lines",
-                name="Historical Actual Sales",
-                line=dict(color="#1f77b4", width=1.8),
+        if is_fallback and "forecast_origin" in history_df.columns:
+            for idx, (origin, grp) in enumerate(
+                history_df.groupby("forecast_origin", sort=True)
+            ):
+                fig.add_trace(
+                    go.Scatter(
+                        x=grp["date"],
+                        y=grp["sales"],
+                        mode="lines+markers",
+                        name="Sampled Backtest Actuals (H1 2017)"
+                        if idx == 0
+                        else f"Sampled Actuals ({origin})",
+                        legendgroup="sampled_actuals",
+                        showlegend=(idx == 0),
+                        line=dict(color="#1f77b4", width=1.8),
+                        marker=dict(size=4),
+                    )
+                )
+        else:
+            fig.add_trace(
+                go.Scatter(
+                    x=history_df["date"],
+                    y=history_df["sales"],
+                    mode="lines",
+                    name="Historical Actual Sales",
+                    line=dict(color="#1f77b4", width=1.8),
+                )
             )
-        )
+
     fig.add_trace(
         go.Scatter(
             x=forecast_df["date"],
@@ -127,8 +187,13 @@ def build_sku_trajectory_chart(
             marker=dict(size=5),
         )
     )
+    title_prefix = (
+        "Sampled Backtest Actuals & "
+        if is_fallback
+        else "History & "
+    )
     fig.update_layout(
-        title=f"Store {store_id} / Item {item_id}: History & {horizon_days}-Day Forecast",
+        title=f"Store {store_id} / Item {item_id}: {title_prefix}{horizon_days}-Day Forecast",
         xaxis_title="Date",
         yaxis_title="Units",
         hovermode="x unified",
