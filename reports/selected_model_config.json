@@ -1,0 +1,107 @@
+{
+  "selected_candidate": "xgb_depth7_lr05_reg",
+  "estimator_family": "XGBRegressor",
+  "parameters": {
+    "n_estimators": 500,
+    "learning_rate": 0.05,
+    "max_depth": 7,
+    "min_child_weight": 10,
+    "subsample": 0.8,
+    "colsample_bytree": 0.8,
+    "reg_alpha": 0.1,
+    "reg_lambda": 2.0,
+    "objective": "reg:squarederror",
+    "eval_metric": "mae",
+    "tree_method": "hist",
+    "n_jobs": -1,
+    "random_state": 42
+  },
+  "description": "Mid-depth regularized XGBoost (500 trees, depth 7, lr 0.05, reg_alpha 0.1, reg_lambda 2.0).",
+  "feature_columns": [
+    "store",
+    "item",
+    "year",
+    "month",
+    "day",
+    "day_of_week",
+    "week_of_year",
+    "quarter",
+    "is_weekend",
+    "lag_1",
+    "lag_7",
+    "lag_14",
+    "lag_28",
+    "rolling_mean_7",
+    "rolling_mean_28"
+  ],
+  "target_column": "sales",
+  "training_cutoff_for_saved_artifact": "2016-12-31",
+  "saved_model_path": "models/selected_model.pkl",
+  "selection_method": "Rolling one-step-ahead expanding-window validation (3 folds, lowest mean MAE)",
+  "rolling_aggregation_note": "Rolling summary metrics (mae, rmse, wape, forecast_bias) are unweighted arithmetic means across the 3 fold-level results (30,000 rows each; 90,000 total), not pooled prediction metrics.",
+  "selection_comparison_note": "Marginal numerical improvement over Week 2 XGBoost baseline: 3-fold mean rolling MAE improvement of 0.002714 (5.930875 vs 5.933589).",
+  "stage2_refitting_strategy": {
+    "historical_recursive_backtesting": "Fit the selected configuration using only historical data available strictly before each forecast origin.",
+    "future_operational_forecasting": "After model selection is finalized, refit the selected configuration using all available historical data through the latest date (currently 2017-12-31)."
+  },
+  "rolling_folds": [
+    {
+      "name": "fold_1",
+      "train_end": "2016-12-31",
+      "val_start": "2017-01-01",
+      "val_end": "2017-03-01"
+    },
+    {
+      "name": "fold_2",
+      "train_end": "2017-03-01",
+      "val_start": "2017-03-02",
+      "val_end": "2017-04-30"
+    },
+    {
+      "name": "fold_3",
+      "train_end": "2017-04-30",
+      "val_start": "2017-05-01",
+      "val_end": "2017-06-29"
+    }
+  ],
+  "bias_convention": "Mean(Predicted Sales - Actual Sales); positive=overprediction, negative=underprediction",
+  "rolling_mean_metrics": {
+    "mae": 5.93087501622306,
+    "rmse": 7.672110352906557,
+    "wape": 10.77899652094196,
+    "forecast_bias": 0.043975926791297075
+  },
+  "validation_metrics_2017_h1": {
+    "mae": 5.936722446220355,
+    "rmse": 7.713696028694099,
+    "wape": 10.564780303091137,
+    "forecast_bias": 0.048891479060136155,
+    "n_samples": 90500,
+    "mean_actual": 56.19352486187845,
+    "mean_predicted": 56.24241634093859
+  },
+  "historical_test_metrics_2017_h2_exposed": {
+    "mae": 6.25253996671801,
+    "rmse": 8.11417787497723,
+    "wape": 10.184324723161874,
+    "forecast_bias": -0.13557904097308282,
+    "n_samples": 92000,
+    "mean_actual": 61.39376086956522,
+    "mean_predicted": 61.258181828592136
+  },
+  "historical_test_caveat": "The 2017-07-01 to 2017-12-31 test split was previously evaluated in Week 2. It was NOT used for hyperparameter tuning or selection in Stage 1 and is reported strictly as a post-selection historical comparison.",
+  "week2_artifact_verification": {
+    "week2_random_forest_saved": {
+      "path": "models/random_forest_model.pkl",
+      "estimator_type": "RandomForestRegressor",
+      "feature_order_verified": true,
+      "n_features": 15
+    },
+    "week2_xgboost_saved": {
+      "path": "models/xgboost_model.pkl",
+      "estimator_type": "XGBRegressor",
+      "feature_order_verified": true,
+      "n_features": 15
+    }
+  }
+}
