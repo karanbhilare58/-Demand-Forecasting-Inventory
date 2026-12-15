@@ -15,7 +15,12 @@ def summarize_demand_overview(
     future_df: pd.DataFrame,
     date_range: tuple[pd.Timestamp, pd.Timestamp] | None = None,
 ) -> dict[str, Any]:
-    """Compute overview KPIs, daily/monthly historical trends, and aggregate forecasts."""
+    """Compute overview KPIs, historical trends, and aggregate benchmark forecasts.
+
+    When full local history (``sales_cleaned.csv``) is unavailable, returns explicit
+    sampled-backtest labels and sets ``monthly_history`` to ``None`` so partial-month
+    28-day windows are never presented as complete historical monthly demand.
+    """
     if history_df is not None and not history_df.empty:
         hist = history_df.copy()
         if date_range is not None:
@@ -28,7 +33,7 @@ def summarize_demand_overview(
             .sort_values("date")
             .reset_index(drop=True)
         )
-        monthly_hist = (
+        monthly_hist: pd.DataFrame | None = (
             hist.assign(year_month=hist["date"].dt.to_period("M").astype(str))
             .groupby("year_month", as_index=False)["sales"]
             .sum()
@@ -39,35 +44,49 @@ def summarize_demand_overview(
         n_items = int(hist["item"].nunique())
         total_sales = float(hist["sales"].sum())
         avg_daily_total = float(daily_hist["sales"].mean()) if not daily_hist.empty else 0.0
+        n_history_days = int(daily_hist["date"].nunique())
         history_source = "local_full_history"
+        labels = {
+            "total_sales_label": "Total Historical Sales",
+            "total_sales_help": f"Sum of daily units across {n_history_days} selected historical days",
+            "avg_daily_label": "Avg Daily Total Sales",
+            "avg_daily_help": "Mean daily total units across selected historical dates",
+            "daily_chart_title": "Historical Daily Total Demand",
+        }
     else:
-        # Fallback to committed H1 2017 backtest actuals when local sales_cleaned.csv is absent.
-        bt_actuals = backtest_df[["date", "store", "item", "actual_sales"]].rename(
-            columns={"actual_sales": "sales"}
-        )
+        bt_actuals = backtest_df[
+            ["forecast_origin", "date", "store", "item", "actual_sales"]
+        ].rename(columns={"actual_sales": "sales"})
         if date_range is not None:
             start_ts, end_ts = pd.Timestamp(date_range[0]), pd.Timestamp(date_range[1])
             bt_actuals = bt_actuals[
                 (bt_actuals["date"] >= start_ts) & (bt_actuals["date"] <= end_ts)
             ]
         daily_hist = (
-            bt_actuals.groupby("date", as_index=False)["sales"]
+            bt_actuals.groupby(["forecast_origin", "date"], as_index=False)["sales"]
             .sum()
-            .sort_values("date")
+            .sort_values(["forecast_origin", "date"])
             .reset_index(drop=True)
         )
-        monthly_hist = (
-            bt_actuals.assign(year_month=bt_actuals["date"].dt.to_period("M").astype(str))
-            .groupby("year_month", as_index=False)["sales"]
-            .sum()
-            .sort_values("year_month")
-            .reset_index(drop=True)
-        )
+        monthly_hist = None
         n_stores = int(future_df["store"].nunique())
         n_items = int(future_df["item"].nunique())
         total_sales = float(bt_actuals["sales"].sum())
         avg_daily_total = float(daily_hist["sales"].mean()) if not daily_hist.empty else 0.0
+        n_history_days = int(daily_hist["date"].nunique())
         history_source = "backtest_actuals_fallback"
+        labels = {
+            "total_sales_label": f"Sampled Backtest Actuals ({n_history_days} Days)",
+            "total_sales_help": (
+                "Sum across three 28-day H1 2017 recursive backtest windows only "
+                "(not full 2013–2017 history)."
+            ),
+            "avg_daily_label": f"Avg Daily Sales ({n_history_days} Backtest Days)",
+            "avg_daily_help": (
+                "Mean daily total across sampled Apr–Jun 2017 backtest windows only."
+            ),
+            "daily_chart_title": "Sampled H1 2017 Backtest Actuals (3 × 28-Day Windows)",
+        }
 
     daily_backtest = (
         backtest_df.groupby(["forecast_origin", "date"], as_index=False)[
@@ -86,6 +105,8 @@ def summarize_demand_overview(
 
     return {
         "history_source": history_source,
+        "labels": labels,
+        "n_history_days": n_history_days,
         "total_historical_sales": total_sales,
         "average_daily_total_sales": avg_daily_total,
         "n_stores": n_stores,
@@ -139,9 +160,9 @@ def get_store_item_forecast_view(
         history_source = "local_full_history"
     else:
         series_history = (
-            series_backtest[["date", "actual_sales"]]
+            series_backtest[["forecast_origin", "date", "actual_sales"]]
             .rename(columns={"actual_sales": "sales"})
-            .sort_values("date")
+            .sort_values(["forecast_origin", "date"])
             .reset_index(drop=True)
         )
         history_source = "backtest_actuals_fallback"

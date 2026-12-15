@@ -94,6 +94,7 @@ def main() -> None:
             store_id=store_id,
             item_id=item_id,
             horizon_days=horizon_days,
+            history_source=view["history_source"],
         ),
         width="stretch",
     )

@@ -53,7 +53,7 @@ def main() -> None:
     with st.sidebar:
         st.header("Overview Filters")
         selected_dates = st.date_input(
-            "Historical Date Range",
+            "Date Range" if history_df is not None else "Sampled Backtest Date Range",
             value=(min_date, max_date),
             min_value=min_date,
             max_value=max_date,
@@ -69,20 +69,36 @@ def main() -> None:
         future_df=future_df,
         date_range=date_range,
     )
+    labels = overview["labels"]
 
     render_kpi_row(
         [
-            ("Total Historical Sales", f"{overview['total_historical_sales']:,.0f}", "Sum of daily units in selected range"),
-            ("Avg Daily Total Sales", f"{overview['average_daily_total_sales']:,.1f}", "Mean daily units across stores & items"),
+            (labels["total_sales_label"], f"{overview['total_historical_sales']:,.0f}", labels["total_sales_help"]),
+            (labels["avg_daily_label"], f"{overview['average_daily_total_sales']:,.1f}", labels["avg_daily_help"]),
             ("Stores", str(overview["n_stores"]), "Distinct retail stores"),
             ("Products (Items)", str(overview["n_items"]), "Distinct SKU items"),
             ("28-Day Forecast Total", f"{overview['total_28d_benchmark_forecast']:,.0f}", "Jan 1–28, 2018 historical benchmark"),
         ]
     )
 
-    st.subheader("Historical Demand Trends")
-    st.plotly_chart(build_daily_history_chart(overview["daily_history"]), width="stretch")
-    st.plotly_chart(build_monthly_history_chart(overview["monthly_history"]), width="stretch")
+    if overview["history_source"] == "local_full_history":
+        st.subheader("Historical Demand Trends")
+        st.plotly_chart(
+            build_daily_history_chart(overview["daily_history"], title=labels["daily_chart_title"]),
+            width="stretch",
+        )
+        if overview["monthly_history"] is not None:
+            st.plotly_chart(build_monthly_history_chart(overview["monthly_history"]), width="stretch")
+    else:
+        st.subheader("Sampled H1 2017 Backtest Actuals (Three 28-Day Origin Windows)")
+        st.plotly_chart(
+            build_daily_history_chart(overview["daily_history"], title=labels["daily_chart_title"]),
+            width="stretch",
+        )
+        st.info(
+            "Monthly total chart is omitted in fresh-clone fallback mode because only 28 sampled days "
+            "per origin exist for April, May, and June 2017 (not complete calendar months)."
+        )
 
     st.subheader("Historical Recursive Backtest: Actual vs. Predicted Demand (H1 2017)")
     st.plotly_chart(

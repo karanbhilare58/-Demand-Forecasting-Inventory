@@ -20,6 +20,7 @@ from dashboard.components.charts import build_inventory_risk_chart  # noqa: E402
 from dashboard.components.kpi_cards import render_kpi_row  # noqa: E402
 from dashboard.services.data_loader import (  # noqa: E402
     cached_future_forecasts,
+    cached_historical_demand_stats,
     cached_historical_sales,
     cached_replenishment_template,
 )
@@ -36,14 +37,27 @@ def main() -> None:
 
     template_df = cached_replenishment_template()
     history_df, history_msg = cached_historical_sales()
+    demand_stats_df, stats_error = cached_historical_demand_stats()
     future_df = cached_future_forecasts()
     template_status = inspect_template_status(template_df)
 
     st.markdown(
-        "Replenishment calculations reuse `src.inventory.replenishment.compute_replenishment_recommendations()` "
+        "Replenishment calculations reuse `src.inventory.replenishment` formulas "
         "(`D_LT`, sample `sigma_d` up to `2017-12-31`, `SS = Z * sigma_d * sqrt(L)`, "
         "`ROP = D_LT + SS`, `IP = on_hand + on_order - backorders`, `Q = max(0, ceil(ROP - IP))`)."
     )
+
+    if history_df is None:
+        if demand_stats_df is not None:
+            st.info(
+                "Local `data/processed/sales_cleaned.csv` is absent; daily demand variability "
+                "(`sigma_d`, `ddof=1`, `2013-01-01..2017-12-31`) will use the committed fallback "
+                "report `reports/historical_demand_stats.csv` (500 series, 1,826 days each)."
+            )
+        else:
+            render_missing_data_banner(
+                f"{history_msg} Additionally, fallback variability table failed validation: {stats_error}"
+            )
 
     st.subheader("1. Operational Input Template")
     st.write(
@@ -73,9 +87,6 @@ def main() -> None:
         )
         return
 
-    if history_df is None:
-        render_missing_data_banner(history_msg)
-
     try:
         uploaded_df = pd.read_csv(uploaded_file, keep_default_na=False)
     except Exception as exc:
@@ -86,6 +97,7 @@ def main() -> None:
         uploaded_df=uploaded_df,
         history_df=history_df,
         future_df=future_df,
+        demand_stats_df=demand_stats_df,
         require_all_series=True,
     )
 
@@ -97,7 +109,13 @@ def main() -> None:
     recs_df = result["recommendations"]
     at_risk_df = result["at_risk"]
 
-    st.success(f"Validated all {summary['total_skus']} store-item combinations.")
+    source_note = (
+        "full local historical sales (`data/processed/sales_cleaned.csv`)"
+        if result["variability_source"] == "local_full_history"
+        else "committed historical stats fallback (`reports/historical_demand_stats.csv`)"
+    )
+    st.success(f"Validated all {summary['total_skus']} store-item combinations using {source_note}.")
+
     render_kpi_row(
         [
             ("Total SKUs", f"{summary['total_skus']:,}", "Validated store-item combinations"),
