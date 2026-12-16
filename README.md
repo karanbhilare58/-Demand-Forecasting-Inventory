@@ -96,7 +96,9 @@ For schema and data-quality audits, see [Dataset Documentation & Data Dictionary
 │   ├── forecast_error_analysis.md
 │   ├── historical_demand_stats.csv         # Precomputed 500-SKU daily std (ddof=1, <=2017-12-31)
 │   ├── replenishment_methodology.md
-│   └── week3_completion_report.md
+│   ├── week3_completion_report.md
+│   ├── final_project_completion_report.md
+│   └── final_project_presentation.pptx
 ├── scripts/
 │   ├── run_forecast_error_analysis.py
 │   └── run_replenishment.py
@@ -303,6 +305,18 @@ Covers forecasting ([tests/test_forecasting.py](tests/test_forecasting.py)), err
 ```bash
 python -m pytest tests/ -v
 ```
+
+---
+
+## Technology Stack & Final Handoff Reports
+
+- **Core Data & Scientific Stack:** Python 3.13, `numpy`, `pandas`, `scipy`
+- **Machine Learning & Serialization:** `scikit-learn`, `xgboost`, `joblib`
+- **Visualization & Interactive Dashboard:** `streamlit`, `plotly`, `matplotlib`, `seaborn`, `pillow`
+- **Notebooks & Automated QA:** `notebook`, `ipykernel`, `nbformat`, `pytest`
+- **Final Deliverables:**
+  - Consolidated Week 1–4 technical report: [reports/final_project_completion_report.md](reports/final_project_completion_report.md)
+  - Executive project presentation deck (15 slides): [reports/final_project_presentation.pptx](reports/final_project_presentation.pptx)
 
 ---
 
